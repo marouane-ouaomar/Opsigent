@@ -1,0 +1,209 @@
+rules_version = '2';
+
+// Opsigent Firestore security rules. Deny by default; every grant is scoped to organization membership + role.
+// Roles: worker < supervisor < admin. Role and ownership fields can only be changed through the paths below.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function orgDocPath(orgId) { return /databases/$(database)/documents/organizations/$(orgId); }
+    function memberPath(orgId, userId) { return /databases/$(database)/documents/organizations/$(orgId)/members/$(userId); }
+    function isMember(orgId) { return signedIn() && exists(memberPath(orgId, uid())); }
+    function myMember(orgId) { return get(memberPath(orgId, uid())).data; }
+    function isSupervisor(orgId) { return signedIn() && exists(memberPath(orgId, uid())) && myMember(orgId).role in ['supervisor', 'admin']; }
+    function isAdmin(orgId) { return signedIn() && exists(memberPath(orgId, uid())) && myMember(orgId).role == 'admin'; }
+    function myTeam(orgId) { return myMember(orgId).teamId; }
+    function changed(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function sameOrg(orgId) { return request.resource.data.organizationId == orgId; }
+    function immutableOwner() {
+      return request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.organizationId == resource.data.organizationId;
+    }
+
+    // ---------- users: each user can read/write only their own profile ----------
+    match /users/{userId} {
+      allow read: if signedIn() && uid() == userId;
+      allow create, update: if signedIn() && uid() == userId
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'activeOrgId', 'cloudAiConsent', 'aiPreference', 'updatedAt'])
+        && (!('aiPreference' in request.resource.data) || request.resource.data.aiPreference in ['hybrid', 'local-only'])
+        && (!('cloudAiConsent' in request.resource.data) || request.resource.data.cloudAiConsent is bool);
+      allow delete: if false;
+    }
+
+    // ---------- join codes: single-document lookup only (no listing/enumeration) ----------
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.keys().hasOnly(['organizationId', 'createdBy', 'createdAt'])
+        && getAfter(orgDocPath(request.resource.data.organizationId)).data.createdBy == uid()
+        && getAfter(orgDocPath(request.resource.data.organizationId)).data.joinCode == code;
+      allow update: if false;
+      allow delete: if isAdmin(resource.data.organizationId);
+    }
+
+    // ---------- organizations ----------
+    match /organizations/{orgId} {
+      allow read: if isMember(orgId);
+      // Creator must also create their own admin member doc in the same batch (verified with getAfter).
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.keys().hasOnly(['name', 'createdBy', 'cloudAiAllowed', 'isDemo', 'joinCode', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80
+        && request.resource.data.cloudAiAllowed == false
+        && getAfter(memberPath(orgId, uid())).data.role == 'admin';
+      allow update: if isAdmin(orgId)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && changed(['name', 'cloudAiAllowed', 'joinCode', 'updatedAt']);
+      allow delete: if false;
+
+      // ---------- members ----------
+      match /members/{userId} {
+        allow read: if isMember(orgId);
+        allow create: if signedIn() && uid() == userId && sameOrg(orgId)
+          && request.resource.data.keys().hasOnly(['organizationId', 'displayName', 'email', 'role', 'teamId', 'joinCode', 'joinedAt'])
+          && request.resource.data.email == request.auth.token.email
+          && (
+            // (a) organization founder: org does not exist yet and is created in this batch by this user
+            (request.resource.data.role == 'admin'
+              && !exists(orgDocPath(orgId))
+              && getAfter(orgDocPath(orgId)).data.createdBy == uid())
+            ||
+            // (b) joiner: always a worker, and must present a valid join code for THIS organization
+            (request.resource.data.role == 'worker'
+              && exists(orgDocPath(orgId))
+              && request.resource.data.joinCode is string
+              && get(/databases/$(database)/documents/joinCodes/$(request.resource.data.joinCode)).data.organizationId == orgId)
+          );
+        // A member may change only their own name/team; roles are admin-only and admins cannot change their own role.
+        allow update:
+          if (uid() == userId && changed(['displayName', 'teamId']))
+          || (isAdmin(orgId) && changed(['role', 'teamId', 'displayName'])
+              && (request.resource.data.role == resource.data.role || userId != uid()));
+        allow delete: if isAdmin(orgId) && userId != uid();
+      }
+
+      // ---------- teams / shifts / assets ----------
+      match /teams/{id} {
+        allow read: if isMember(orgId);
+        allow create: if isAdmin(orgId) && sameOrg(orgId) && request.resource.data.createdBy == uid();
+        allow update: if isAdmin(orgId) && changed(['name', 'description']);
+        allow delete: if isAdmin(orgId);
+      }
+      match /shifts/{id} {
+        allow read: if isMember(orgId);
+        // Founder creates the default shifts in the org-creation batch.
+        allow create: if sameOrg(orgId) && request.resource.data.createdBy == uid()
+          && (isAdmin(orgId) || (signedIn() && getAfter(orgDocPath(orgId)).data.createdBy == uid() && !exists(orgDocPath(orgId))));
+        allow update: if isAdmin(orgId) && changed(['name', 'startHour', 'endHour']);
+        allow delete: if isAdmin(orgId);
+      }
+      match /assets/{id} {
+        allow read: if isMember(orgId);
+        allow create: if isSupervisor(orgId) && sameOrg(orgId) && request.resource.data.createdBy == uid();
+        allow update: if isSupervisor(orgId) && changed(['name', 'area', 'teamId']);
+        allow delete: if isAdmin(orgId);
+      }
+
+      // ---------- handovers: confirmed records are immutable; corrections are appended ----------
+      match /handovers/{handoverId} {
+        allow read: if isMember(orgId);
+        allow create: if isMember(orgId) && sameOrg(orgId)
+          && request.resource.data.createdBy == uid() && request.resource.data.authorId == uid()
+          && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+          && request.resource.data.status in ['open', 'clear']
+          && request.resource.data.rawNote is string && request.resource.data.rawNote.size() <= 8000
+          && (request.resource.data.inferenceSource == null || request.resource.data.inferenceSource in ['on_device', 'in_cloud'])
+          && (isSupervisor(orgId) || myTeam(orgId) == request.resource.data.teamId);
+        // Only supervisors/admins may change status; content stays as confirmed.
+        allow update: if isSupervisor(orgId) && immutableOwner() && changed(['status', 'updatedAt']);
+        allow delete: if false;
+
+        match /updates/{updateId} {
+          allow read: if isMember(orgId);
+          allow create: if isMember(orgId)
+            && request.resource.data.authorId == uid()
+            && request.resource.data.kind in ['correction', 'note', 'status']
+            && request.resource.data.body is string && request.resource.data.body.size() <= 4000
+            && request.resource.data.createdAt == request.time
+            && (isSupervisor(orgId)
+                || (request.resource.data.kind != 'status'
+                    && get(/databases/$(database)/documents/organizations/$(orgId)/handovers/$(handoverId)).data.authorId == uid()));
+          allow update, delete: if false;
+        }
+      }
+
+      // ---------- tasks ----------
+      match /tasks/{taskId} {
+        allow read: if isSupervisor(orgId)
+          || (isMember(orgId) && (resource.data.assigneeId == uid() || resource.data.teamId == myTeam(orgId)));
+        allow create: if isMember(orgId) && sameOrg(orgId)
+          && request.resource.data.createdBy == uid()
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && (isSupervisor(orgId) || (request.resource.data.assigneeId == null && request.resource.data.teamId == myTeam(orgId)));
+        allow update: if immutableOwner() && (
+          isSupervisor(orgId)
+          || (isMember(orgId) && resource.data.assigneeId == uid() && changed(['status', 'updatedAt', 'completedAt'])
+              && request.resource.data.status in ['pending', 'in_progress', 'blocked', 'completed'])
+        );
+        allow delete: if isSupervisor(orgId);
+      }
+
+      // ---------- incidents ----------
+      match /incidents/{incidentId} {
+        allow read: if isSupervisor(orgId)
+          || (isMember(orgId) && (resource.data.teamId == myTeam(orgId) || resource.data.reporterId == uid() || resource.data.assigneeId == uid()));
+        allow create: if isMember(orgId) && sameOrg(orgId)
+          && request.resource.data.reporterId == uid() && request.resource.data.createdBy == uid()
+          && request.resource.data.status == 'reported' && request.resource.data.assigneeId == null
+          && request.resource.data.severity in ['low', 'medium', 'high']
+          && request.resource.data.createdAt == request.time
+          && (isSupervisor(orgId) || request.resource.data.teamId == myTeam(orgId));
+        allow update: if isSupervisor(orgId) && immutableOwner()
+          && request.resource.data.reporterId == resource.data.reporterId
+          && changed(['status', 'assigneeId', 'assigneeName', 'severity', 'safetyRelated', 'updatedAt', 'resolvedAt']);
+        allow delete: if false;
+
+        // Append-only audit trail of status changes.
+        match /history/{historyId} {
+          allow read: if isSupervisor(orgId)
+            || (isMember(orgId) && (get(/databases/$(database)/documents/organizations/$(orgId)/incidents/$(incidentId)).data.teamId == myTeam(orgId)
+                || get(/databases/$(database)/documents/organizations/$(orgId)/incidents/$(incidentId)).data.reporterId == uid()));
+          allow create: if isMember(orgId) && request.resource.data.actorId == uid()
+            && request.resource.data.createdAt == request.time
+            && (
+              (request.resource.data.from == null && request.resource.data.to == 'reported'
+                && getAfter(/databases/$(database)/documents/organizations/$(orgId)/incidents/$(incidentId)).data.reporterId == uid())
+              || isSupervisor(orgId)
+            );
+          allow update, delete: if false;
+        }
+      }
+
+      // ---------- activity: append-only audit feed ----------
+      match /activity/{activityId} {
+        allow read: if isMember(orgId);
+        allow create: if isMember(orgId) && sameOrg(orgId) && request.resource.data.actorId == uid()
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // ---------- AI insights: managers only ----------
+      match /insights/{insightId} {
+        allow read: if isSupervisor(orgId);
+        allow create: if isSupervisor(orgId) && sameOrg(orgId) && request.resource.data.generatedBy == uid()
+          && request.resource.data.aiGenerated == true && request.resource.data.reviewStatus == 'pending'
+          && request.resource.data.generatedAt == request.time;
+        allow update: if isSupervisor(orgId) && changed(['reviewStatus', 'reviewedBy', 'reviewedAt']);
+        allow delete: if isAdmin(orgId);
+      }
+    }
+
+    // Everything else is denied.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,139 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/sora';
+
+/*
+  Opsigent design system — derived from the attached brand kit.
+  Palette: espresso #4B3520 · walnut #6B4F33 · caramel #A67C52 · sand #D6B089 · cream #F6E1C9. Typeface: Sora.
+  Semantic tokens switch between light (cream paper) and dark (espresso) via [data-theme="dark"].
+*/
+:root {
+  --espresso: #4b3520;
+  --walnut: #6b4f33;
+  --caramel: #a67c52;
+  --sand: #d6b089;
+  --cream: #f6e1c9;
+
+  --bg: #fbf3e8;
+  --surface: #fffaf3;
+  --sunken: #f6e1c9;
+  --sunken-soft: #f8ead8;
+  --border: #e5d1b9;
+  --border-strong: #cdb08c;
+  --fg: #3a2815;
+  --fg-muted: #6b4f33;
+  --fg-subtle: #7d6246;
+  --primary: #4b3520;
+  --on-primary: #fbf3e8;
+  --accent: #d6b089;
+  --on-accent: #3a2815;
+  --focus: #8a5a2b;
+
+  --success: #25663f;
+  --success-bg: #dcefe1;
+  --danger: #b3321f;
+  --danger-bg: #f9dcd5;
+  --warning: #8a5400;
+  --warning-bg: #f8e3b8;
+  --info: #3d5a73;
+  --info-bg: #dde8f0;
+
+  --shadow-sm: 0 1px 2px rgb(75 53 32 / 0.08);
+  --shadow-md: 0 6px 20px -6px rgb(75 53 32 / 0.22);
+  color-scheme: light;
+}
+[data-theme='dark'] {
+  --bg: #20150b;
+  --surface: #2b1d10;
+  --sunken: #36251a;
+  --sunken-soft: #2f2014;
+  --border: #4a3524;
+  --border-strong: #6b4f33;
+  --fg: #f6e1c9;
+  --fg-muted: #d6b089;
+  --fg-subtle: #c29c72;
+  --primary: #d6b089;
+  --on-primary: #2a1a0c;
+  --accent: #d6b089;
+  --on-accent: #2a1a0c;
+  --focus: #f0c994;
+
+  --success: #7fd19a;
+  --success-bg: #1f3a29;
+  --danger: #ff9e8a;
+  --danger-bg: #4a2119;
+  --warning: #f2c46b;
+  --warning-bg: #45310f;
+  --info: #9cc4e4;
+  --info-bg: #1f3345;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Sora Variable', ui-sans-serif, system-ui, sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-sunken-soft: var(--sunken-soft);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-subtle: var(--fg-subtle);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-focus: var(--focus);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-espresso: var(--espresso);
+  --color-walnut: var(--walnut);
+  --color-caramel: var(--caramel);
+  --color-sand: var(--sand);
+  --color-cream: var(--cream);
+  --radius-card: 1.125rem;
+  --radius-control: 0.75rem;
+  --shadow-card: var(--shadow-sm);
+  --shadow-pop: var(--shadow-md);
+  --breakpoint-xs: 26rem;
+}
+
+@layer base {
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; color: var(--fg); background: var(--bg);
+    font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.55; letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  }
+  h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.2; font-weight: 650; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: var(--sand); color: var(--espresso); }
+  button, [role='button'], a, select, summary { touch-action: manipulation; }
+}
+
+@layer utilities {
+  .touch-target { min-height: 2.75rem; min-width: 2.75rem; }
+  .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.25rem); }
+  .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .sr-only-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+
+@keyframes osg-shimmer { 100% { transform: translateX(100%); } }
+.skeleton { position: relative; overflow: hidden; background: var(--sunken); border-radius: 0.5rem; }
+.skeleton::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 55%, transparent), transparent); animation: osg-shimmer 1.4s infinite; }
+@keyframes osg-dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.dialog-in { animation: osg-dialog-in 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+}
