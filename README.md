@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://YOUR-PROJECT.web.app"><strong>Live demo</strong></a> ·
+  <a href="https://opsigent.web.app/"><strong>Live demo</strong></a> ·
   <a href="https://youtu.be/YOUR-VIDEO-ID"><strong>Demo video (3 min)</strong></a> ·
   <a href="HACKATHON_SUBMISSION.md"><strong>Submission details</strong></a>
 </p>
@@ -25,14 +25,13 @@
 5. [Supported devices and limitations](#supported-devices-and-limitations)
 6. [Offline-first PWA](#offline-first-pwa)
 7. [Architecture](#architecture)
-8. [Getting started](#getting-started)
+8. [Run locally](#run-locally)
 9. [Try the demo](#try-the-demo)
 10. [Testing](#testing)
-11. [Deploying to Firebase Hosting](#deploying-to-firebase-hosting)
-12. [Security](#security)
-13. [Known limitations](#known-limitations)
-14. [Hackathon requirements at a glance](#hackathon-requirements-at-a-glance)
-15. [License](#license)
+11. [Security](#security)
+12. [Known limitations](#known-limitations)
+13. [Hackathon requirements at a glance](#hackathon-requirements-at-a-glance)
+14. [License](#license)
 
 ---
 
@@ -108,20 +107,10 @@ result.response.inferenceSource; // InferenceSource.ON_DEVICE or InferenceSource
 
 `model.initializeDeviceModel(onProgress)` is called only from an explicit user click, with a real progress bar, and never claims the local model is ready without proof. The setup panel handles: checking device compatibility, ready-to-download, downloading (with percentage), ready, unsupported device (with the reason) and error (with retry). The panel is only a compatibility *hint*; the per-result badge is the source of truth.
 
-### Remote Config and App Check
+### App Check and Remote Config
 
-- **App Check** is initialized before any AI request. Production uses reCAPTCHA Enterprise; a debug provider is available for development only and is never used silently — without a site key, AI is disabled and Settings explains why.
-- **Remote Config** controls runtime behavior (no secrets):
-
-| Parameter | Type | Default | Purpose |
-|---|---|---|---|
-| `cloud_ai_enabled` | Boolean | `true` | Kill switch for all cloud AI |
-| `on_device_ai_enabled` | Boolean | `true` | Kill switch for on-device AI |
-| `manager_insights_enabled` | Boolean | `true` | Enables the manager insights feature |
-| `extraction_prompt_version` | String | `extract-v1` | Recorded with each AI-assisted handover |
-| `insights_prompt_version` | String | `insights-v1` | Recorded with each insight |
-| `max_input_length` | Number | `6000` | Max note length for AI extraction (200–8000) |
-| `cloud_model_id` | String | `gemini-2.5-flash` | Cloud model; confirm it is currently supported and override here without redeploying |
+- **App Check** is initialized before any AI request. If attestation isn't available, AI is disabled and Settings explains why — a debug provider is never used silently.
+- **Remote Config** provides runtime switches with safe defaults in code and never holds secrets: a kill switch for cloud AI, a kill switch for on-device AI, manager insights on/off, prompt versions, the maximum note length for AI extraction, and the cloud model ID.
 
 Hybrid prompts live in source control (`src/services/ai/prompts.ts`) because server prompt templates are not supported for hybrid inference.
 
@@ -210,77 +199,23 @@ firestore.rules  firestore.indexes.json  firestore-tests/  e2e/
 
 Design tokens (brand palette `#4B3520 · #6B4F33 · #A67C52 · #D6B089 · #F6E1C9`, Sora typeface, light and dark themes) live in `src/styles/index.css`.
 
-## Getting started
+## Run locally
 
-### Prerequisites
+The app is live at **[opsigent.web.app](https://opsigent.web.app/)** — there is nothing to install to try it (see [Try the demo](#try-the-demo)). To work on the code:
 
 - Node.js 20.19 or newer, and npm
-- A Firebase project (the free Spark plan works with the Gemini Developer API backend)
 - Desktop Chrome 139+ to see on-device inference
-- Java, only if you run the Firestore emulator (see the Firebase emulator docs for the required version)
-
-### 1. Configure Firebase
-
-1. Create a project in the [Firebase console](https://console.firebase.google.com) and register a **Web app**.
-2. **Authentication** → enable **Email/Password** (and optionally **Google**). Add your Hosting domain and `localhost` to *Authorized domains*.
-3. **Firestore** → create a database (production mode).
-4. **AI Logic** → get started and choose the **Gemini Developer API** backend.
-5. **App Check** (required for AI Logic):
-   - Create a reCAPTCHA Enterprise **website key** in Google Cloud and add your Hosting domain(s) and `localhost`.
-   - In Firebase → App Check, register the web app with **reCAPTCHA Enterprise** and that key.
-   - Enable enforcement for the AI / Gemini API once requests work.
-6. **Remote Config** (optional — defaults exist in code): create the parameters from the table [above](#remote-config-and-app-check).
-
-### 2. Install and set environment variables
 
 ```bash
 npm install
-cp .env.example .env
-cp .firebaserc.example .firebaserc      # then set your project ID
-npx firebase login
-```
-
-| Variable | Required | Description |
-|---|---|---|
-| `VITE_FIREBASE_API_KEY` | ✅ | Firebase web config (public client configuration, not a secret) |
-| `VITE_FIREBASE_AUTH_DOMAIN` | ✅ | |
-| `VITE_FIREBASE_PROJECT_ID` | ✅ | |
-| `VITE_FIREBASE_STORAGE_BUCKET` | | |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | | |
-| `VITE_FIREBASE_APP_ID` | ✅ | |
-| `VITE_APPCHECK_RECAPTCHA_ENTERPRISE_SITE_KEY` | ✅ in production | reCAPTCHA Enterprise site key |
-| `VITE_APPCHECK_DEBUG` | dev only | `true` makes the SDK generate a debug token (see below) |
-| `VITE_APPCHECK_ALLOW_DEBUG_IN_PROD` | review builds only | Allows the debug provider in a production build |
-| `VITE_USE_EMULATORS` | optional | `true` connects to the local Auth and Firestore emulators |
-
-`.env` and `.firebaserc` are git-ignored. **Never put a debug token or any secret in a file.**
-
-### 3. Deploy rules and indexes
-
-```bash
-firebase deploy --only firestore
-```
-
-Composite indexes can take a few minutes to build; affected screens show a clear message until they are ready.
-
-### 4. Run
-
-```bash
 npm run dev        # http://localhost:5173
 ```
 
-### App Check debug token (development)
-
-1. Set `VITE_APPCHECK_DEBUG=true` in `.env` and run `npm run dev`.
-2. Open the browser console. The Firebase SDK prints a debug token once.
-3. Firebase console → App Check → your web app → **Manage debug tokens** → add it.
-4. Never commit the token, paste it in documentation, or show it in screenshots or videos.
-
-Production builds ignore `VITE_APPCHECK_DEBUG` unless `VITE_APPCHECK_ALLOW_DEBUG_IN_PROD=true` is also set. With neither a site key nor debug mode, AI is disabled — the debug provider is never used silently.
+The app reads its backend settings from environment variables; see `.env.example`.
 
 ## Try the demo
 
-1. Open the app in **desktop Chrome** and create an account.
+1. Open **[opsigent.web.app](https://opsigent.web.app/)** in **desktop Chrome** and create an account.
 2. Choose **Try the demo workspace**. This creates "Northstar Manufacturing" — teams, equipment, three consecutive shift handovers, incidents and tasks — **using your own signed-in session**, so Firestore rules apply exactly as in production. Nothing bypasses security.
 3. **Settings → AI and privacy:** check the App Check status, allow cloud fallback, and optionally run the on-device model setup (a one-time download of a few GB that can take several minutes).
 4. **New handover → insert a sample note → Extract with AI.** Watch the **route badge** (On-device or Cloud), compare the extraction with your note, edit a field, and confirm.
@@ -314,20 +249,9 @@ What the tests cover:
 
 Automated tests use a mocked AI service. The live product calls Firebase AI Logic at runtime.
 
-## Deploying to Firebase Hosting
-
-```bash
-npm install
-npm run build
-firebase deploy --only hosting,firestore
-```
-
-`firebase.json` serves `dist`, rewrites all routes to `index.html` (SPA), sets long-lived immutable caching for hashed assets and `no-cache` for `index.html` and the service worker, and adds basic security headers. Add your Hosting domain to Authentication's authorized domains and to the reCAPTCHA key. Only standard Firebase Hosting is used — no server infrastructure.
-
 ## Security
 
 - Authorization is enforced by **Firestore security rules**; frontend route guards are only a convenience.
-- Firebase web configuration is public client configuration, but it is kept in a git-ignored `.env`. Restrict the API key to your domains in Google Cloud and rely on App Check.
 - No Gemini API key exists in the app. No service-account credentials are needed or used.
 - `.gitignore` blocks `.env*`, service-account JSON files, private keys and certificates.
 - Don't enter real personal or confidential information in the demo workspace.
