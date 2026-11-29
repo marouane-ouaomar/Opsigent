@@ -8,7 +8,7 @@
 | **Platform** | Web (Chrome) — installable PWA |
 | **Project type** | New project, built during the submission period |
 | **Live app** | https://opsigent.web.app/ |
-| **Source code** | `https://github.com/YOUR-USERNAME/opsigent` |
+| **Source code** | `https://github.com/ouaomar-marouane/opsigent` |
 | **Demo video (≤ 3 min, YouTube)** | `https://youtu.be/YOUR-VIDEO-ID` |
 | **License** | Apache-2.0 ([`LICENSE`](LICENSE)) |
 
